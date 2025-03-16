@@ -1,0 +1,677 @@
+import random
+
+# ---------------------------
+# Global Configurations and Data
+# ---------------------------
+NUM_TOWNS = 50
+SELECTED_TOWNS = 4
+
+RACES = ["Human", "Elf", "Dwarf", "Orc", "Goblin", "Halfling", "Lizardfolk", "Half-Demon"]
+CLASSES = ["Warrior", "Mage", "Rogue", "Spellblade", "Ranger", "Tinkerer"]
+TOWN_QUALITIES = list(range(1, 11))
+NPC_NAMES = ["Aldric", "Bryn", "Cedric", "Daria", "Elin", "Fiora", "Gareth", "Helena"]
+MONSTER_FACTIONS = ["Undead", "Beast", "Demon", "Humanoid", "Elemental"]
+RIDDLES = [
+    {"question": "I speak without a mouth and hear without ears. I have nobody, but I come alive with wind. What am I?", "answer": "Echo"},
+    {"question": "You measure my life in hours and I serve you by expiring. I’m quick when I’m thin and slow when I’m fat. What am I?", "answer": "Candle"},
+    {"question": "I have cities, but no houses; forests, but no trees; and water, but no fish. What am I?", "answer": "Map"},
+]
+
+# ---------------------------
+# Player and Combat System
+# ---------------------------
+class Player:
+    def __init__(self, name, race, pclass):
+        self.name = name
+        self.race = race
+        self.pclass = pclass
+        self.level = 1
+        self.hp = 100
+        self.max_hp = 100
+        self.inventory = []
+        self.currency = 50
+        self.experience = 0
+        self.skill_points = 0
+        self.skills = self.init_skills()
+        self.active_quest = None
+        self.reputation = {}  # For faction relationships
+
+    def init_skills(self):
+        base_skills = {
+            "Warrior": {"Power Strike": 1},
+            "Mage": {"Fireball": 1},
+            "Rogue": {"Stealth Attack": 1},
+            "Spellblade": {"Arcane Slash": 1},
+            "Ranger": {"Precision Shot": 1},
+            "Tinkerer": {"Gadget Blast": 1}
+        }
+        return base_skills.get(self.pclass, {})
+
+    def level_up(self):
+        self.level += 1
+        bonus_hp = random.randint(10, 20)
+        self.max_hp += bonus_hp
+        self.hp = self.max_hp
+        self.skill_points += 1
+        self.experience = 0
+        print(f"{self.name} leveled up to {self.level}! Max HP increased by {bonus_hp}. Skill points available: {self.skill_points}")
+
+    def use_special(self, monster):
+        skill_name = list(self.skills.keys())[0]
+        base_power = self.skills[skill_name]
+        damage = random.randint(15, 25) + base_power * 5 + self.level * 2
+        print(f"{self.name} uses {skill_name}, dealing {damage} damage!")
+        monster.hp -= damage
+
+    def upgrade_skill(self):
+        if self.skill_points > 0:
+            for skill in self.skills:
+                self.skills[skill] += 1
+                self.skill_points -= 1
+                print(f"{skill} upgraded to level {self.skills[skill]}!")
+                break
+        else:
+            print("No skill points available to upgrade.")
+
+    def show_status(self):
+        print(f"\n=== {self.name}'s Status ===")
+        print(f"Race: {self.race} | Class: {self.pclass} | Level: {self.level}")
+        print(f"HP: {self.hp}/{self.max_hp} | Currency: {self.currency} | XP: {self.experience}")
+        print("Inventory:", ", ".join(self.inventory) if self.inventory else "Empty")
+        print("Skills:", ", ".join([f"{k} (lvl {v})" for k, v in self.skills.items()]))
+        if self.active_quest:
+            print(f"Active Quest: {self.active_quest.description}")
+        if self.reputation:
+            print("Reputation with factions:")
+            for faction, rep in self.reputation.items():
+                print(f"  {faction}: {rep}")
+        print("=========================\n")
+
+class Monster:
+    def __init__(self, name, level, monster_type="Normal", is_boss=False):
+        self.name = name
+        self.level = level
+        self.is_boss = is_boss
+        self.monster_type = monster_type
+        self.faction = random.choice(MONSTER_FACTIONS)
+        self.hp = 20 + level * 10
+        self.attack = 5 + level * 3
+        self.defense = random.randint(1, 5) + level
+        if is_boss:
+            self.hp *= 2
+            self.attack *= 2
+
+    def __str__(self):
+        return f"{self.name} (Lvl {self.level}, {self.faction}) - HP: {self.hp}"
+
+def combat(player, monster):
+    print(f"\nCombat initiated: {player.name} vs {monster.name}")
+    while player.hp > 0 and monster.hp > 0:
+        print(f"\n{player.name}'s HP: {player.hp}/{player.max_hp} | {monster.name}'s HP: {monster.hp}")
+        print("Actions: [attack, defend, special, run]")
+        action = input("Choose an action: ").strip().lower()
+        if action == "attack":
+            damage = random.randint(10, 20) + player.level
+            print(f"You attack and deal {damage} damage!")
+            monster.hp -= damage
+        elif action == "defend":
+            print("You brace yourself, reducing incoming damage this turn.")
+        elif action == "special":
+            player.use_special(monster)
+        elif action == "run":
+            if random.random() < 0.5:
+                print("You successfully escaped the battle!")
+                return True
+            else:
+                print("Escape failed!")
+        else:
+            print("Invalid action, try again.")
+            continue
+
+        if monster.hp > 0:
+            m_damage = random.randint(monster.attack // 2, monster.attack)
+            if action == "defend":
+                m_damage = max(0, m_damage - random.randint(5, 10))
+            player.hp -= m_damage
+            print(f"{monster.name} attacks and deals {m_damage} damage!")
+        if player.hp <= 0:
+            print("You have been defeated!")
+            return False
+
+    reward = monster.level * 20
+    print(f"\nYou defeated {monster.name} and earned {reward} currency!")
+    player.currency += reward
+    player.experience += monster.level * 10
+    if player.experience >= player.level * 50:
+        player.level_up()
+    return True
+
+def generate_monster(dungeon_depth):
+    adjectives = ["Ferocious", "Cunning", "Savage", "Mighty", "Ancient"]
+    monster_types = ["Goblin", "Skeleton", "Orc", "Giant Spider", "Zombie", "Bat", "Slime", "Imp", "Wraith"]
+    base_name = random.choice(monster_types)
+    adjective = random.choice(adjectives)
+    name = f"{adjective} {base_name}"
+    level = random.randint(1, dungeon_depth)
+    chance = random.random()
+    if chance < 0.1:
+        is_boss = True
+        mtype = "Boss"
+        name = f"Boss {name}"
+    elif chance < 0.3:
+        is_boss = False
+        mtype = "Mini-Boss"
+        name = f"Mini-Boss {name}"
+    else:
+        is_boss = False
+        mtype = "Normal"
+    return Monster(name, level, mtype, is_boss)
+
+# ---------------------------
+# Puzzle System
+# ---------------------------
+class Puzzle:
+    def __init__(self, question, answer, reward):
+        self.question = question
+        self.answer = answer
+        self.reward = reward
+
+    def attempt(self):
+        print("\nPuzzle: " + self.question)
+        user_answer = input("Your answer: ").strip().lower()
+        if user_answer == self.answer.lower():
+            print("Correct!")
+            return True
+        else:
+            print("Incorrect!")
+            return False
+
+    @staticmethod
+    def generate_random_puzzle():
+        if random.random() < 0.5:
+            a = random.randint(1, 20)
+            b = random.randint(1, 20)
+            question = f"What is {a} + {b}?"
+            answer = str(a + b)
+            reward = random.randint(20, 40)
+        else:
+            riddle = random.choice(RIDDLES)
+            question = riddle["question"]
+            answer = riddle["answer"]
+            reward = random.randint(30, 50)
+        return Puzzle(question, answer, reward)
+
+# ---------------------------
+# Dungeon Generation
+# ---------------------------
+class Room:
+    def __init__(self, room_type):
+        self.room_type = room_type  # "monster", "puzzle", "treasure", "trap", "empty", "rest", "mystery"
+        self.content = None
+        self.description = ""
+
+    def generate_content(self, dungeon_depth):
+        if self.room_type == "monster":
+            self.content = generate_monster(dungeon_depth)
+            self.description = f"You encounter a {self.content.name} lurking in the shadows."
+        elif self.room_type == "puzzle":
+            self.content = Puzzle.generate_random_puzzle()
+            self.description = "An ancient inscription puzzles you."
+        elif self.room_type == "treasure":
+            treasure = random.randint(20, 100)
+            self.content = treasure
+            self.description = "A mysterious treasure chest glimmers in the dim light."
+        elif self.room_type == "trap":
+            self.content = random.randint(10, 30)
+            self.description = "A hidden trap is triggered!"
+        elif self.room_type == "rest":
+            self.content = random.randint(10, 30)
+            self.description = "A serene chamber offers a moment of rest."
+        elif self.room_type == "mystery":
+            self.content = random.choice(["blessing", "curse"])
+            self.description = "A mysterious aura fills the room..."
+        else:
+            self.description = "The room is strangely quiet and empty."
+
+class Dungeon:
+    def __init__(self, depth):
+        self.depth = depth
+        self.rooms = []
+        self.generate_dungeon()
+
+    def generate_dungeon(self):
+        room_types = ["monster", "puzzle", "treasure", "trap", "empty", "rest", "mystery"]
+        weights = [30, 15, 15, 10, 10, 10, 10]
+        for _ in range(self.depth):
+            r_type = random.choices(room_types, weights=weights, k=1)[0]
+            room = Room(r_type)
+            room.generate_content(self.depth)
+            self.rooms.append(room)
+
+    def explore(self, player):
+        print(f"\n--- Entering a Dungeon with {self.depth} rooms ---")
+        for index, room in enumerate(self.rooms):
+            print(f"\nRoom {index+1}: {room.description}")
+            if random.random() < 0.1:
+                print("A magical storm surges through the room, altering the environment!")
+            if room.room_type == "monster":
+                result = combat(player, room.content)
+                if not result:
+                    return False
+            elif room.room_type == "puzzle":
+                if room.content.attempt():
+                    reward = room.content.reward
+                    print(f"You solved the puzzle and earn {reward} currency!")
+                    player.currency += reward
+                else:
+                    penalty = random.randint(10, 20)
+                    print(f"You failed the puzzle and lose {penalty} HP!")
+                    player.hp -= penalty
+                    if player.hp <= 0:
+                        print("The failed puzzle has overwhelmed you...")
+                        return False
+            elif room.room_type == "treasure":
+                print(f"You collect {room.content} currency from the treasure chest!")
+                player.currency += room.content
+            elif room.room_type == "trap":
+                print(f"A trap deals {room.content} damage to you!")
+                player.hp -= room.content
+                if player.hp <= 0:
+                    print("The trap was fatal...")
+                    return False
+            elif room.room_type == "rest":
+                heal = room.content
+                player.hp = min(player.max_hp, player.hp + heal)
+                print(f"You rest and recover {heal} HP!")
+            elif room.room_type == "mystery":
+                if room.content == "blessing":
+                    bonus = random.randint(10, 30)
+                    print(f"A blessing restores {bonus} HP!")
+                    player.hp = min(player.max_hp, player.hp + bonus)
+                else:
+                    damage = random.randint(10, 25)
+                    print(f"A curse deals {damage} damage!")
+                    player.hp -= damage
+                    if player.hp <= 0:
+                        print("The curse was too strong...")
+                        return False
+            else:
+                print("Nothing significant happens here.")
+            if player.hp <= 0:
+                return False
+        print("\nYou have successfully navigated the dungeon!")
+        return True
+
+# ---------------------------
+# Town, Shop, NPC, and Quest Systems
+# ---------------------------
+class Shop:
+    def __init__(self, shop_type):
+        self.shop_type = shop_type
+        self.inventory = self.generate_inventory()
+
+    def generate_inventory(self):
+        items = {
+            "Weapon": [("Sword", 100), ("Axe", 90), ("Dagger", 70), ("Bow", 80)],
+            "Armor": [("Shield", 80), ("Helmet", 70), ("Chainmail", 120), ("Leather Armor", 60)],
+            "Potion": [("Health Potion", 40), ("Mana Potion", 50)],
+            "General Goods": [("Rope", 20), ("Torch", 15), ("Map", 30)],
+            "Magic": [("Spell Book", 150), ("Wand", 130), ("Enchanted Amulet", 200)]
+        }
+        available = items.get(self.shop_type, [])
+        return random.sample(available, k=min(3, len(available)))
+
+    def enter(self, player):
+        print(f"\nWelcome to the {self.shop_type} Shop!")
+        while True:
+            print("\nShop Inventory:")
+            for idx, (item, price) in enumerate(self.inventory):
+                print(f"{idx+1}. {item} - {price} currency")
+            print("0. Exit Shop")
+            choice = input("Select an item number to buy or 0 to exit: ")
+            if choice.isdigit():
+                idx = int(choice) - 1
+                if idx == -1:
+                    break
+                if 0 <= idx < len(self.inventory):
+                    item, price = self.inventory[idx]
+                    if player.currency >= price:
+                        player.currency -= price
+                        player.inventory.append(item)
+                        print(f"You bought {item}!")
+                    else:
+                        print("Not enough currency to purchase that item.")
+                else:
+                    print("Invalid selection.")
+            else:
+                print("Invalid input.")
+
+class NPC:
+    def __init__(self, name):
+        self.name = name
+        self.dialogue = random.choice([
+            "The winds whisper secrets to those who listen.",
+            "Beware the dangers lurking in the dungeons.",
+            "Fortune favors the bold, traveler.",
+            "Sometimes, the smallest treasure holds the greatest value."
+        ])
+
+    def speak(self):
+        print(f"{self.name} says: '{self.dialogue}'")
+
+class Quest:
+    def __init__(self):
+        self.description = random.choice([
+            "Defeat a Boss monster in the dungeon.",
+            "Collect 200 currency from your dungeon runs.",
+            "Solve 3 puzzles successfully.",
+            "Find a rare artifact in the dungeon."
+        ])
+        self.completed = False
+        self.reward = random.randint(50, 150)
+
+    def check_completion(self, player):
+        if random.random() < 0.3:
+            self.completed = True
+            print("Quest completed!")
+            print(f"You earn {self.reward} currency as a reward.")
+            player.currency += self.reward
+        else:
+            print("Quest is still pending...")
+
+class Town:
+    def __init__(self, name, quality):
+        self.name = name
+        self.quality = quality
+        self.shops = []
+        self.npcs = []
+        self.quest = None
+        self.generate_town_features()
+
+    def generate_town_features(self):
+        shop_types = ["Weapon", "Armor", "Potion", "General Goods", "Magic"]
+        num_shops = random.randint(1, 4)
+        for _ in range(num_shops):
+            self.shops.append(Shop(random.choice(shop_types)))
+        num_npcs = random.randint(1, 3)
+        for _ in range(num_npcs):
+            self.npcs.append(NPC(random.choice(NPC_NAMES)))
+        if random.random() < 0.5:
+            self.quest = Quest()
+
+    def visit(self, player):
+        print(f"\n=== Welcome to {self.name} (Quality: {self.quality}) ===")
+        while True:
+            print("\nTown Menu:")
+            print("1. Visit a Shop")
+            print("2. Talk to NPCs")
+            print("3. Explore the Town")
+            print("4. Check Quest")
+            print("5. Leave Town")
+            choice = input("Choose an option: ")
+            if choice == "1":
+                self.visit_shop(player)
+            elif choice == "2":
+                self.talk_npcs()
+            elif choice == "3":
+                self.explore_town(player)
+            elif choice == "4":
+                self.check_quest(player)
+            elif choice == "5":
+                print(f"Leaving {self.name}...")
+                break
+            else:
+                print("Invalid choice. Try again.")
+
+    def visit_shop(self, player):
+        if not self.shops:
+            print("There are no shops in this town.")
+            return
+        print("\nAvailable Shops:")
+        for idx, shop in enumerate(self.shops):
+            print(f"{idx+1}. {shop.shop_type} Shop")
+        choice = input("Select a shop number: ")
+        if choice.isdigit():
+            idx = int(choice) - 1
+            if 0 <= idx < len(self.shops):
+                self.shops[idx].enter(player)
+            else:
+                print("Invalid shop number.")
+        else:
+            print("Invalid input.")
+
+    def talk_npcs(self):
+        if not self.npcs:
+            print("There is no one to talk to here.")
+            return
+        for npc in self.npcs:
+            npc.speak()
+
+    def explore_town(self, player):
+        events = ["festival", "market crash", "bandit attack", "calm day", "mysterious traveler"]
+        event = random.choice(events)
+        if event == "festival":
+            bonus = random.randint(20, 50)
+            print(f"A lively festival is underway! You earn {bonus} currency from tips.")
+            player.currency += bonus
+        elif event == "market crash":
+            loss = random.randint(10, 30)
+            print(f"A sudden market crash causes you to lose {loss} currency.")
+            player.currency = max(0, player.currency - loss)
+        elif event == "bandit attack":
+            damage = random.randint(15, 30)
+            print(f"Bandits raid the town! You take {damage} damage while escaping.")
+            player.hp -= damage
+            if player.hp <= 0:
+                print("You were fatally injured during the attack!")
+        elif event == "mysterious traveler":
+            print("A mysterious traveler shares wisdom about hidden treasures in the dungeon.")
+        else:
+            print("The town seems peaceful and uneventful.")
+
+    def check_quest(self, player):
+        if self.quest:
+            print(f"Quest: {self.quest.description} (Reward: {self.quest.reward} currency)")
+            action = input("Do you want to attempt to complete this quest? (yes/no): ").strip().lower()
+            if action == "yes":
+                self.quest.check_completion(player)
+            else:
+                print("Maybe later.")
+        else:
+            print("No quests available in this town.")
+
+def generate_towns():
+    town_names = [f"Town {i}" for i in range(1, NUM_TOWNS + 1)]
+    towns = []
+    for name in town_names:
+        quality = random.choice(TOWN_QUALITIES)
+        towns.append(Town(name, quality))
+    return towns
+
+def select_towns(towns):
+    return random.sample(towns, k=SELECTED_TOWNS)
+
+# ---------------------------
+# World, Faction, Epic Quest, and Region Systems
+# ---------------------------
+class Faction:
+    def __init__(self, name, description, alignment):
+        self.name = name
+        self.description = description
+        self.alignment = alignment  # "good", "neutral", "evil"
+        self.relations = {}  # Relations with other factions or the player
+
+    def update_relation(self, other, amount):
+        self.relations[other.name] = self.relations.get(other.name, 0) + amount
+
+    def show_relations(self):
+        print(f"Relations for {self.name}:")
+        for f, value in self.relations.items():
+            print(f"{f}: {value}")
+
+class EpicQuest:
+    def __init__(self, title, narrative, choices):
+        self.title = title
+        self.narrative = narrative
+        self.choices = choices  # Dictionary: key -> {"description": ..., "outcome": ...}
+        self.completed = False
+        self.outcome = None
+
+    def present(self):
+        print(f"\n--- Epic Quest: {self.title} ---")
+        print(self.narrative)
+        for key, choice in self.choices.items():
+            print(f"{key}: {choice['description']}")
+        selection = input("Choose an option: ").strip().lower()
+        if selection in self.choices:
+            outcome = self.choices[selection]['outcome']
+            print(f"Outcome: {outcome}")
+            self.completed = True
+            self.outcome = outcome
+        else:
+            print("Invalid choice, the opportunity slips away.")
+
+class Region:
+    def __init__(self, name, lore, factions):
+        self.name = name
+        self.lore = lore
+        self.factions = factions  # List of Faction objects
+        self.epic_quest = None
+
+    def introduce(self):
+        print(f"\nWelcome to the region of {self.name}.")
+        print(self.lore)
+        print("Factions present here:")
+        for faction in self.factions:
+            print(f"- {faction.name}: {faction.description}")
+
+    def set_epic_quest(self, epic_quest):
+        self.epic_quest = epic_quest
+
+    def trigger_epic_quest(self, player):
+        if self.epic_quest and not self.epic_quest.completed:
+            self.epic_quest.present()
+            reward = random.randint(100, 300)
+            print(f"As a reward, you receive {reward} currency!")
+            player.currency += reward
+            # Optionally, adjust player's reputation with factions here.
+
+class World:
+    def __init__(self):
+        self.regions = []
+        self.generate_world()
+
+    def generate_world(self):
+        # Create some factions
+        faction1 = Faction("The White Council", "A noble assembly devoted to ancient wisdom and magic.", "good")
+        faction2 = Faction("The Iron Legion", "A brutal military order seeking conquest.", "evil")
+        faction3 = Faction("The Shadow Guild", "A secretive organization dealing in espionage and trade.", "neutral")
+        # Create regions
+        region1 = Region("Eldoria", "A land of ancient forests, enchanted ruins, and whispered legends.", [faction1, faction3])
+        region2 = Region("Drakmoor", "A harsh, volcanic realm ruled by warlords and scorched by conflict.", [faction2])
+        # Create an epic quest for region1
+        epic1 = EpicQuest(
+            "The Lost Relic",
+            "Legends speak of a relic hidden in the ruins that can alter the fate of kingdoms. Your choices will shape destiny.",
+            {
+                "a": {"description": "Seek the relic to restore balance.", "outcome": "You recover the relic and earn the favor of the White Council."},
+                "b": {"description": "Steal the relic for personal power.", "outcome": "You seize the relic—but dark consequences soon follow."},
+                "c": {"description": "Destroy the relic to prevent its misuse.", "outcome": "You shatter the relic, earning respect from all who cherish peace."}
+            }
+        )
+        region1.set_epic_quest(epic1)
+        self.regions.extend([region1, region2])
+
+    def travel(self, player):
+        print("\n=== World Travel ===")
+        print("Available Regions:")
+        for idx, region in enumerate(self.regions):
+            print(f"{idx+1}. {region.name}")
+        choice = input("Select a region number to travel to: ")
+        if choice.isdigit():
+            idx = int(choice) - 1
+            if 0 <= idx < len(self.regions):
+                region = self.regions[idx]
+                region.introduce()
+                region.trigger_epic_quest(player)
+            else:
+                print("Invalid region selection.")
+        else:
+            print("Invalid input.")
+
+# ---------------------------
+# Main Game Loop with World Travel
+# ---------------------------
+def main():
+    print("Welcome to the Ultimate Epic Text Adventure!")
+    name = input("Enter your character's name: ")
+
+    print("\nChoose your race:")
+    for i, r in enumerate(RACES):
+        print(f"{i+1}. {r}")
+    race_choice = int(input("Enter the number for your race: ")) - 1
+    race = RACES[race_choice]
+
+    print("\nChoose your class:")
+    for i, c in enumerate(CLASSES):
+        print(f"{i+1}. {c}")
+    class_choice = int(input("Enter the number for your class: ")) - 1
+    pclass = CLASSES[class_choice]
+
+    player = Player(name, race, pclass)
+    print(f"\nWelcome, {player.name} the {player.race} {player.pclass}!")
+
+    # Generate towns for the simulation portion
+    all_towns = generate_towns()
+    available_towns = select_towns(all_towns)
+    print("\nTowns available on your journey:")
+    for idx, town in enumerate(available_towns):
+        print(f"{idx+1}. {town.name} (Quality: {town.quality})")
+
+    # Create the world for epic travel and lore
+    world = World()
+
+    # Main game loop
+    while True:
+        print("\n=== Main Menu ===")
+        print("1. Enter a Dungeon")
+        print("2. Visit a Town")
+        print("3. Upgrade Skill")
+        print("4. Show Status")
+        print("5. Travel the World")
+        print("6. Quit")
+        choice = input("Choose an option: ")
+        if choice == "1":
+            dungeon_depth = random.randint(5, 10)
+            dungeon = Dungeon(dungeon_depth)
+            result = dungeon.explore(player)
+            if not result:
+                print("Game Over!")
+                break
+        elif choice == "2":
+            print("\nAvailable Towns:")
+            for idx, town in enumerate(available_towns):
+                print(f"{idx+1}. {town.name} (Quality: {town.quality})")
+            town_choice = input("Select a town number to visit: ")
+            if town_choice.isdigit():
+                idx = int(town_choice) - 1
+                if 0 <= idx < len(available_towns):
+                    available_towns[idx].visit(player)
+                else:
+                    print("Invalid town selection.")
+            else:
+                print("Invalid input.")
+        elif choice == "3":
+            player.upgrade_skill()
+        elif choice == "4":
+            player.show_status()
+        elif choice == "5":
+            world.travel(player)
+        elif choice == "6":
+            print("Thanks for playing! Farewell, brave adventurer!")
+            break
+        else:
+            print("Invalid choice. Please try again.")
+
+if __name__ == "__main__":
+    main()
