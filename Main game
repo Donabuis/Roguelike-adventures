@@ -11,6 +11,16 @@ CLASSES = ["Warrior", "Mage", "Rogue", "Spellblade", "Ranger", "Tinkerer"]
 TOWN_QUALITIES = list(range(1, 11))
 NPC_NAMES = ["Aldric", "Bryn", "Cedric", "Daria", "Elin", "Fiora", "Gareth", "Helena"]
 MONSTER_FACTIONS = ["Undead", "Beast", "Demon", "Humanoid", "Elemental"]
+WEAPON_STATS = {"Sword": 8, "Axe": 10, "Dagger": 5, "Bow": 7}
+ARMOR_STATS = {"Shield": 3, "Helmet": 2, "Chainmail": 5, "Leather Armor": 3}
+MAX_WEAPON_MODS = 3
+WEAPON_MODS = {
+    "Sharpening Stone": {"cost": 60, "damage": 4, "desc": "+4 damage on every attack"},
+    "Fire Rune": {"cost": 90, "damage": 6, "desc": "+6 damage, sears the target"},
+    "Poison Vial": {"cost": 80, "poison": 3, "desc": "Poisons enemies for 3 damage per turn"},
+    "Balanced Grip": {"cost": 70, "crit": 0.15, "desc": "+15% chance to critically strike for double damage"},
+    "Frost Coating": {"cost": 85, "damage": 3, "crit": 0.05, "desc": "+3 damage and +5% crit chance"},
+}
 RIDDLES = [
     {"question": "I speak without a mouth and hear without ears. I have nobody, but I come alive with wind. What am I?", "answer": "Echo"},
     {"question": "You measure my life in hours and I serve you by expiring. I’m quick when I’m thin and slow when I’m fat. What am I?", "answer": "Candle"},
@@ -35,6 +45,8 @@ class Player:
         self.skills = self.init_skills()
         self.active_quest = None
         self.reputation = {}  # For faction relationships
+        self.equipped_weapon = None  # {"name": str, "damage": int, "mods": [mod names]}
+        self.equipped_armor = None   # {"name": str, "defense": int}
 
     def init_skills(self):
         base_skills = {
@@ -56,10 +68,82 @@ class Player:
         self.experience = 0
         print(f"{self.name} leveled up to {self.level}! Max HP increased by {bonus_hp}. Skill points available: {self.skill_points}")
 
+    def weapon_bonus(self):
+        if not self.equipped_weapon:
+            return 0
+        bonus = self.equipped_weapon["damage"]
+        for mod in self.equipped_weapon["mods"]:
+            bonus += WEAPON_MODS[mod].get("damage", 0)
+        return bonus
+
+    def crit_chance(self):
+        if not self.equipped_weapon:
+            return 0.0
+        return sum(WEAPON_MODS[mod].get("crit", 0.0) for mod in self.equipped_weapon["mods"])
+
+    def poison_damage(self):
+        if not self.equipped_weapon:
+            return 0
+        return sum(WEAPON_MODS[mod].get("poison", 0) for mod in self.equipped_weapon["mods"])
+
+    def armor_defense(self):
+        return self.equipped_armor["defense"] if self.equipped_armor else 0
+
+    def attack_damage(self):
+        damage = random.randint(10, 20) + self.level + self.weapon_bonus()
+        if random.random() < self.crit_chance():
+            damage *= 2
+            print("Critical strike!")
+        return damage
+
+    def equip_gear(self):
+        weapons = [item for item in self.inventory if item in WEAPON_STATS]
+        armors = [item for item in self.inventory if item in ARMOR_STATS]
+        if not weapons and not armors:
+            print("You have no weapons or armor to equip. Visit a Weapon or Armor shop!")
+            return
+        print("\n=== Equip Gear ===")
+        gear = [("Weapon", w) for w in weapons] + [("Armor", a) for a in armors]
+        for idx, (slot, item) in enumerate(gear):
+            if slot == "Weapon":
+                print(f"{idx+1}. {item} (Weapon, +{WEAPON_STATS[item]} damage)")
+            else:
+                print(f"{idx+1}. {item} (Armor, +{ARMOR_STATS[item]} defense)")
+        print("0. Cancel")
+        choice = input("Select gear to equip: ")
+        if not choice.isdigit() or int(choice) == 0:
+            print("You leave your gear as it is.")
+            return
+        idx = int(choice) - 1
+        if not (0 <= idx < len(gear)):
+            print("Invalid selection.")
+            return
+        slot, item = gear[idx]
+        self.inventory.remove(item)
+        if slot == "Weapon":
+            if self.equipped_weapon:
+                old = self.equipped_weapon
+                self.inventory.append(old["name"])
+                print(f"You unequip your {self.describe_weapon(old)} (installed mods are lost).")
+            self.equipped_weapon = {"name": item, "damage": WEAPON_STATS[item], "mods": []}
+            print(f"You equip the {item} (+{WEAPON_STATS[item]} damage).")
+        else:
+            if self.equipped_armor:
+                self.inventory.append(self.equipped_armor["name"])
+                print(f"You unequip your {self.equipped_armor['name']}.")
+            self.equipped_armor = {"name": item, "defense": ARMOR_STATS[item]}
+            print(f"You equip the {item} (+{ARMOR_STATS[item]} defense).")
+
+    @staticmethod
+    def describe_weapon(weapon):
+        if weapon["mods"]:
+            return f"{weapon['name']} [{', '.join(weapon['mods'])}]"
+        return weapon["name"]
+
     def use_special(self, monster):
         skill_name = list(self.skills.keys())[0]
         base_power = self.skills[skill_name]
-        damage = random.randint(15, 25) + base_power * 5 + self.level * 2
+        damage = random.randint(15, 25) + base_power * 5 + self.level * 2 + self.weapon_bonus()
         print(f"{self.name} uses {skill_name}, dealing {damage} damage!")
         monster.hp -= damage
 
@@ -77,6 +161,9 @@ class Player:
         print(f"\n=== {self.name}'s Status ===")
         print(f"Race: {self.race} | Class: {self.pclass} | Level: {self.level}")
         print(f"HP: {self.hp}/{self.max_hp} | Currency: {self.currency} | XP: {self.experience}")
+        weapon_text = self.describe_weapon(self.equipped_weapon) if self.equipped_weapon else "None"
+        armor_text = self.equipped_armor["name"] if self.equipped_armor else "None"
+        print(f"Weapon: {weapon_text} | Armor: {armor_text}")
         print("Inventory:", ", ".join(self.inventory) if self.inventory else "Empty")
         print("Skills:", ", ".join([f"{k} (lvl {v})" for k, v in self.skills.items()]))
         if self.active_quest:
@@ -106,18 +193,25 @@ class Monster:
 
 def combat(player, monster):
     print(f"\nCombat initiated: {player.name} vs {monster.name}")
+    if player.equipped_weapon:
+        print(f"You ready your {player.describe_weapon(player.equipped_weapon)}.")
+    poison_active = False
     while player.hp > 0 and monster.hp > 0:
         print(f"\n{player.name}'s HP: {player.hp}/{player.max_hp} | {monster.name}'s HP: {monster.hp}")
         print("Actions: [attack, defend, special, run]")
         action = input("Choose an action: ").strip().lower()
         if action == "attack":
-            damage = random.randint(10, 20) + player.level
+            damage = player.attack_damage()
             print(f"You attack and deal {damage} damage!")
             monster.hp -= damage
+            if player.poison_damage() > 0:
+                poison_active = True
         elif action == "defend":
             print("You brace yourself, reducing incoming damage this turn.")
         elif action == "special":
             player.use_special(monster)
+            if player.poison_damage() > 0:
+                poison_active = True
         elif action == "run":
             if random.random() < 0.5:
                 print("You successfully escaped the battle!")
@@ -128,10 +222,16 @@ def combat(player, monster):
             print("Invalid action, try again.")
             continue
 
+        if monster.hp > 0 and poison_active:
+            poison = player.poison_damage()
+            monster.hp -= poison
+            print(f"Poison courses through {monster.name}, dealing {poison} damage!")
+
         if monster.hp > 0:
             m_damage = random.randint(monster.attack // 2, monster.attack)
             if action == "defend":
                 m_damage = max(0, m_damage - random.randint(5, 10))
+            m_damage = max(0, m_damage - player.armor_defense())
             player.hp -= m_damage
             print(f"{monster.name} attacks and deals {m_damage} damage!")
         if player.hp <= 0:
@@ -346,6 +446,48 @@ class Shop:
             else:
                 print("Invalid input.")
 
+class Blacksmith:
+    def __init__(self, quality):
+        # Better towns have better-stocked blacksmiths
+        num_mods = min(len(WEAPON_MODS), max(2, quality // 3 + 2))
+        self.available_mods = random.sample(list(WEAPON_MODS.keys()), k=num_mods)
+
+    def visit(self, player):
+        print("\n=== Blacksmith's Forge ===")
+        print("'Bring me a weapon and coin, and I'll make it sing,' the smith grunts.")
+        if not player.equipped_weapon:
+            print("You have no weapon equipped. Equip one first, then return to install mods.")
+            return
+        while True:
+            weapon = player.equipped_weapon
+            print(f"\nYour weapon: {player.describe_weapon(weapon)} ({len(weapon['mods'])}/{MAX_WEAPON_MODS} mod slots used)")
+            print("Available mods:")
+            for idx, mod in enumerate(self.available_mods):
+                info = WEAPON_MODS[mod]
+                print(f"{idx+1}. {mod} - {info['cost']} currency ({info['desc']})")
+            print("0. Leave the forge")
+            choice = input("Select a mod to install: ")
+            if not choice.isdigit() or int(choice) == 0:
+                print("You thank the blacksmith and leave.")
+                break
+            idx = int(choice) - 1
+            if not (0 <= idx < len(self.available_mods)):
+                print("Invalid selection.")
+                continue
+            mod = self.available_mods[idx]
+            cost = WEAPON_MODS[mod]["cost"]
+            if len(weapon["mods"]) >= MAX_WEAPON_MODS:
+                print("Your weapon has no free mod slots left.")
+                break
+            if mod in weapon["mods"]:
+                print(f"Your weapon already has a {mod} installed.")
+            elif player.currency < cost:
+                print("Not enough currency for that mod.")
+            else:
+                player.currency -= cost
+                weapon["mods"].append(mod)
+                print(f"The blacksmith installs the {mod}. Your weapon is now: {player.describe_weapon(weapon)}")
+
 class NPC:
     def __init__(self, name):
         self.name = name
@@ -386,6 +528,7 @@ class Town:
         self.shops = []
         self.npcs = []
         self.quest = None
+        self.blacksmith = Blacksmith(quality) if random.random() < 0.7 else None
         self.generate_town_features()
 
     def generate_town_features(self):
@@ -407,7 +550,8 @@ class Town:
             print("2. Talk to NPCs")
             print("3. Explore the Town")
             print("4. Check Quest")
-            print("5. Leave Town")
+            print("5. Visit the Blacksmith (Weapon Modding)")
+            print("6. Leave Town")
             choice = input("Choose an option: ")
             if choice == "1":
                 self.visit_shop(player)
@@ -418,6 +562,11 @@ class Town:
             elif choice == "4":
                 self.check_quest(player)
             elif choice == "5":
+                if self.blacksmith:
+                    self.blacksmith.visit(player)
+                else:
+                    print("This town has no blacksmith. Try another town.")
+            elif choice == "6":
                 print(f"Leaving {self.name}...")
                 break
             else:
@@ -639,7 +788,8 @@ def main():
         print("3. Upgrade Skill")
         print("4. Show Status")
         print("5. Travel the World")
-        print("6. Quit")
+        print("6. Equip Gear")
+        print("7. Quit")
         choice = input("Choose an option: ")
         if choice == "1":
             dungeon_depth = random.randint(5, 10)
@@ -668,6 +818,8 @@ def main():
         elif choice == "5":
             world.travel(player)
         elif choice == "6":
+            player.equip_gear()
+        elif choice == "7":
             print("Thanks for playing! Farewell, brave adventurer!")
             break
         else:
